@@ -70,6 +70,8 @@ const navigationGroups = [
   ] },
 ] as const;
 
+type GroupKey = (typeof navigationGroups)[number]["key"];
+
 function getInitials(name: string) {
   const parts = name.trim().split(/\s+/);
 
@@ -94,7 +96,13 @@ export default function AdminShell({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [groupsOpen, setGroupsOpen] = useState({ sidequests: true, pipeline: true, llm: true, terms: true, whitelist: true });
+  const [groupState, setGroupState] = useState<{ pathname: string; overrides: Partial<Record<GroupKey, boolean>> }>({
+    pathname,
+    overrides: {},
+  });
+  if (groupState.pathname !== pathname) {
+    setGroupState({ pathname, overrides: {} });
+  }
 
   const profileFrom =
     pathname === "/profile"
@@ -263,8 +271,8 @@ export default function AdminShell({
             );
           })}
           {navigationGroups.map(({ key, label, icon: Icon, links }) => {
-            const open = groupsOpen[key];
             const groupActive = links.some(({ href }) => pathname === href || pathname.startsWith(`${href}/`));
+            const open = groupState.overrides[key] ?? groupActive;
             return <div key={key} className="pt-2">
                 <button
                   type="button"
@@ -273,12 +281,11 @@ export default function AdminShell({
                   aria-expanded={open && !collapsed}
                   aria-controls={`admin-${key}-links`}
                   onClick={() => {
-                    if (collapsed) {
-                      setCollapsed(false);
-                      setGroupsOpen((groups) => ({ ...groups, [key]: true }));
-                    } else {
-                      setGroupsOpen((groups) => ({ ...groups, [key]: !groups[key] }));
-                    }
+                    if (collapsed) setCollapsed(false);
+                    setGroupState(({ overrides }) => ({
+                      pathname,
+                      overrides: { ...overrides, [key]: collapsed || !open },
+                    }));
                   }}
                   className={`flex w-full items-center gap-3 rounded-lg border-l-[3px] px-4 py-3.5 text-left text-[15px] font-medium focus-visible:outline-2 focus-visible:outline-[#C58469] ${collapsed ? "md:justify-center md:px-2" : ""} ${groupActive ? "border-[#C58469] bg-[#39302C] text-white" : "border-transparent text-[#D4C7BC] hover:bg-[#302925]"}`}
                 >
