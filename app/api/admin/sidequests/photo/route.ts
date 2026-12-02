@@ -1,5 +1,6 @@
 
 import { NextResponse } from "next/server";
+import { validatePhoto } from "@/lib/admin-wikimedia-photo";
 import { getSuperAdminApiAccess } from "@/lib/admin-access";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,6 @@ type CommonsImageInfo = {
   thumburl?: string;
   descriptionurl?: string;
   mime?: string;
-  user?: string;
   extmetadata?: Record<string, CommonsMetaValue>;
 };
 
@@ -32,8 +32,7 @@ function cleanMetadata(value?: string) {
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 240);
+    .trim();
 }
 
 function validHttpsUrl(value: string | undefined) {
@@ -56,7 +55,7 @@ async function searchCommons(place: string) {
     gsrnamespace: "6",
     gsrlimit: "12",
     prop: "imageinfo",
-    iiprop: "url|extmetadata|mime|user",
+    iiprop: "url|extmetadata|mime",
     iiurlwidth: "1400",
   });
 
@@ -86,10 +85,9 @@ async function searchCommons(place: string) {
       continue;
     }
 
-    const imageUrl = validHttpsUrl(info.thumburl ?? info.url);
     const sourceUrl = validHttpsUrl(info.descriptionurl);
 
-    if (!imageUrl || !sourceUrl) continue;
+    if (!sourceUrl) continue;
 
     // Only reuse media that clearly declares a compatible free license.
     const meta = info.extmetadata ?? {};
@@ -98,29 +96,23 @@ async function searchCommons(place: string) {
       meta.LicenseShortName?.value ?? meta.UsageTerms?.value
     );
 
-    const isFree =
-      /\bCC\s*(?:BY|0)\b|\bCC0\b|public domain|\bPD[- ]/i.test(
-        license
-      );
-
-    if (!isFree) continue;
-
-    const credit =
-      cleanMetadata(meta.Artist?.value) ||
-      cleanMetadata(meta.Credit?.value) ||
-      cleanMetadata(info.user) ||
-      "Wikimedia Commons contributor";
-
-    const licenseUrl = validHttpsUrl(meta.LicenseUrl?.value);
-
-    return {
+    const attribution = {
       place,
-      url: imageUrl,
-      credit,
+      credit: cleanMetadata(meta.Artist?.value),
       license,
       sourceUrl,
-      licenseUrl,
+      licenseUrl: meta.LicenseUrl?.value?.trim() || null,
     };
+    for (const rawUrl of new Set([info.thumburl, info.url])) {
+      const photo = validatePhoto({ ...attribution, url: validHttpsUrl(rawUrl) });
+      if (!photo) continue;
+      const requiredCredit = cleanMetadata(meta.Attribution?.value);
+      if (!requiredCredit || requiredCredit === photo.credit) return photo;
+      const credited = validatePhoto({ ...photo,
+        credit: requiredCredit.includes(photo.credit) ? requiredCredit : `${photo.credit} · ${requiredCredit}`,
+      });
+      if (credited) return credited;
+    }
   }
 
   return null;

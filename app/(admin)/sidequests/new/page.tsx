@@ -1,12 +1,18 @@
 import Link from "next/link";
 import { ArrowLeft, Sparkles } from "lucide-react";
 import { requireSuperAdmin } from "@/lib/admin-access";
+import { itineraryMixPreviewEnabled, maxPreviewCandidates } from "@/lib/configured-itinerary";
+import { getDraftMix } from "@/lib/itinerary-pipeline";
 import GenerateSidequestForm from "@/components/generate-sidequest-form";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewSidequestPage() {
-  await requireSuperAdmin();
+export default async function NewSidequestPage({ searchParams }: PageProps<"/sidequests/new">) {
+  const admin = await requireSuperAdmin();
+  const query = await searchParams;
+  const draft = itineraryMixPreviewEnabled() ? await getDraftMix(admin) : null;
+  const total = draft?.entries.reduce((count, entry) => count + entry.itinerary_count, 0) ?? 0;
+  const preview = draft && total >= 1 && total <= maxPreviewCandidates() ? { id: draft.id, version: draft.version, total } : null;
 
   return (
     <main className="min-h-full bg-[#FAF5EB] px-4 pb-8 pt-0 text-[#26211E] sm:px-6 lg:px-8">
@@ -30,7 +36,7 @@ export default async function NewSidequestPage() {
             <ArrowLeft size={14} /> Back to Sidequests
           </Link>
         </header>
-        <GenerateSidequestForm />
+        <GenerateSidequestForm preview={preview} defaultPreview={Boolean(preview && query.mix === preview.id)} />
       </div>
     </main>
   );

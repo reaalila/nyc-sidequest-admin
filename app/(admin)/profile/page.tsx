@@ -1,3 +1,4 @@
+import { formatDate } from "@/lib/admin-dates";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
@@ -56,29 +57,6 @@ function getBackDestination(value: string | undefined) {
     href: "/dashboard",
     label: "Back to Overview",
   };
-}
-
-// --------------------------------------------
-// DATE FORMATTING
-// --------------------------------------------
-
-function formatDate(value: string | null) {
-  if (!value) {
-    return "Not recorded";
-  }
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return "Not recorded";
-  }
-
-  return date.toLocaleDateString("en-US", {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "America/New_York",
-  });
 }
 
 // --------------------------------------------

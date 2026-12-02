@@ -1,71 +1,14 @@
 import { NextResponse } from "next/server";
+import { validatePhoto } from "@/lib/admin-wikimedia-photo";
 import { getSuperAdminApiAccess } from "@/lib/admin-access";
-import { createClient } from "@/lib/supabase-server";
+import {
+  GenerationObservability,
+  OBSERVABILITY_HEADER,
+} from "@/lib/generation-observability";
+
+import { activeItineraryMixEnabled, itineraryMixPreviewEnabled } from "@/lib/configured-itinerary";
 
 export const dynamic = "force-dynamic";
-
-type SavedPhoto = {
-  place: string;
-  url: string;
-  credit: string;
-  license: string;
-  sourceUrl: string;
-  licenseUrl: string | null;
-};
-
-function validatePhoto(value: unknown): SavedPhoto | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-
-  const photo = value as Record<string, unknown>;
-  const fields = ["place", "url", "credit", "license", "sourceUrl"] as const;
-
-  if (
-    fields.some(
-      (field) =>
-        typeof photo[field] !== "string" ||
-        (photo[field] as string).trim().length === 0 ||
-        (photo[field] as string).length > 600
-    )
-  ) {
-    return null;
-  }
-
-  try {
-    const imageUrl = new URL(photo.url as string);
-    const sourceUrl = new URL(photo.sourceUrl as string);
-
-    if (
-      imageUrl.protocol !== "https:" ||
-      imageUrl.hostname !== "upload.wikimedia.org" ||
-      sourceUrl.protocol !== "https:" ||
-      sourceUrl.hostname !== "commons.wikimedia.org"
-    ) {
-      return null;
-    }
-
-    const licenseUrl =
-      typeof photo.licenseUrl === "string" && photo.licenseUrl
-        ? new URL(photo.licenseUrl)
-        : null;
-
-    if (licenseUrl && licenseUrl.protocol !== "https:") {
-      return null;
-    }
-
-    return {
-      place: (photo.place as string).trim(),
-      url: imageUrl.href,
-      credit: (photo.credit as string).trim(),
-      license: (photo.license as string).trim(),
-      sourceUrl: sourceUrl.href,
-      licenseUrl: licenseUrl?.href ?? null,
-    };
-  } catch {
-    return null;
-  }
-}
 
 // Create a NEW, unpublished AI-generated Sidequest.
 // This API never publishes content automatically.
@@ -77,20 +20,7 @@ export async function POST(request: Request) {
       return access.response;
     }
 
-    const admin = access.admin;
-
-    const session = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await session.auth.getUser();
-
-    if (authError || !user) {
-      return NextResponse.json(
-        { error: "Your session expired. Please sign in again." },
-        { status: 401 }
-      );
-    }
+    const { admin, userId } = access;
 
     let body: unknown;
 
@@ -127,6 +57,30 @@ export async function POST(request: Request) {
       typeof draft.prompt === "string" ? draft.prompt : "";
 
     const modelName = draft.modelName;
+    const outputId = draft.outputId;
+    const validOutputId = typeof outputId === "string" &&
+      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(outputId);
+
+    if (draft.candidateMode === true) {
+      const activeCandidate = draft.activeCandidate === true;
+      if (!(activeCandidate ? activeItineraryMixEnabled() : itineraryMixPreviewEnabled())) {
+        return NextResponse.json({ error: "Candidate saving is unavailable." }, { status: 404 });
+      }
+      if (!validOutputId || !title || title.length > 200 || !guide || guide.length > 60000) {
+        return NextResponse.json({ error: "This candidate edit is invalid." }, { status: 400 });
+      }
+      const photo = validatePhoto(draft.photo);
+      if (draft.photo != null && !photo) return NextResponse.json({ error: "The selected photo has invalid attribution.", code: "invalid_photo_attribution" }, { status: 400 });
+      const { data, error } = await admin.rpc(activeCandidate ? "save_admin_active_sidequest_candidate" : "save_sidequest_preview_candidate", {
+        candidate_id: outputId, actor_id: userId, edited_title: title, edited_guide: guide, cover_photo: photo,
+      }).single().overrideTypes<{ sidequest_id: string; is_published: boolean; has_photo: boolean }, { merge: false }>();
+      if (error || !data) {
+        if (error?.code === "P0002") return NextResponse.json({ error: "This candidate is unavailable for saving." }, { status: 404 });
+        return NextResponse.json({ error: "The candidate could not be saved." }, { status: 503 });
+      }
+      if (data.is_published !== false) return NextResponse.json({ error: "This candidate is already linked to a published Sidequest." }, { status: 409 });
+      return NextResponse.json({ id: data.sidequest_id, isPublished: false, hasPhoto: data.has_photo }, { status: 201 });
+    }
 
     if (
       title.length < 1 ||
@@ -150,8 +104,8 @@ export async function POST(request: Request) {
     if (draft.photo != null && !photo) {
       return NextResponse.json(
         {
-          error:
-            "The selected photo has invalid attribution. Regenerate or retry photo search.",
+          error: "The selected photo has invalid attribution. Try photo search again or save without a photo.",
+          code: "invalid_photo_attribution",
         },
         { status: 400 }
       );
@@ -161,7 +115,7 @@ export async function POST(request: Request) {
     const { data: sidequest, error: saveError } = await admin
       .from("sidequests")
       .insert({
-        user_id: user.id,
+        user_id: userId,
         user_request: userRequest,
         title,
         generated_guide: guide,
@@ -206,7 +160,7 @@ export async function POST(request: Request) {
       .from("sidequest_generation_prompts")
       .insert({
         sidequest_id: sidequest.id,
-        user_id: user.id,
+        user_id: userId,
         prompt,
         model_name: modelName,
       });
@@ -235,13 +189,27 @@ export async function POST(request: Request) {
       );
     }
 
+    // The legacy save is already complete. An observability failure must not
+    // turn a successful save into an error or overwrite an existing link.
+    let linkIncomplete = false;
+    if (validOutputId) {
+      const trace = new GenerationObservability(admin);
+      linkIncomplete = !await trace.linkOutput(outputId, sidequest.id, userId, userRequest);
+    } else if (outputId !== undefined) {
+      console.error("SideQuest observability incomplete", { operation: "validate draft output ID" });
+      linkIncomplete = true;
+    }
+
     return NextResponse.json(
       {
         id: sidequest.id,
         isPublished: false,
         hasPhoto: Boolean(photo),
       },
-      { status: 201 }
+      {
+        status: 201,
+        headers: linkIncomplete ? { [OBSERVABILITY_HEADER]: "incomplete" } : undefined,
+      }
     );
   } catch (error) {
     console.error("Admin Sidequest creation error:", error);

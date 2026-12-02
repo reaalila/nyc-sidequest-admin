@@ -52,7 +52,7 @@ export async function requireSuperAdmin() {
 // API-specific authorization.
 // Returns an HTTP response instead of redirecting to Login.
 type AdminApiAccess =
-  | { authorized: true; admin: SupabaseClient }
+  | { authorized: true; admin: SupabaseClient; userId: string }
   | { authorized: false; response: NextResponse };
 
 export async function getSuperAdminApiAccess(): Promise<AdminApiAccess> {
@@ -117,5 +117,5 @@ export async function getSuperAdminApiAccess(): Promise<AdminApiAccess> {
     },
   });
 
-  return { authorized: true, admin };
+  return { authorized: true, admin, userId: user.id };
 }

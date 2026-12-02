@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 
+import { formatDate, formatTime } from "@/lib/admin-dates";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -181,33 +182,6 @@ function DateCreatedDropdown({
       )}
     </div>
   );
-}
-
-function formatDate(value: string | null) {
-  if (!value) return "Not recorded";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Not recorded";
-
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(date);
-}
-
-function formatTime(value: string | null) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-    timeZoneName: "short",
-  }).format(date);
 }
 
 function getDateValue(value: string | null) {
@@ -448,7 +422,7 @@ export default function VotesManagement({
             {filtered.length} matching vote{filtered.length === 1 ? "" : "s"}
           </p>
           <span className="text-[11px] text-[#96887C]">
-            Votes on published SideQuests
+            Votes on published Sidequests
           </span>
         </div>
 
@@ -549,7 +523,7 @@ export default function VotesManagement({
                       {/* DATE: unchanged */}
                       <td className="whitespace-nowrap px-4 py-3.5 align-middle">
                         <p className="text-[12px] font-medium text-[#70665E]">{formatDate(record.createdAt)}</p>
-                        <p className="mt-1 text-[10px] text-[#96887C]">{formatTime(record.createdAt)}</p>
+                        <p className="mt-1 text-[10px] text-[#96887C]">{formatTime(record.createdAt, "")}</p>
                       </td>
                     </tr>
                   ))

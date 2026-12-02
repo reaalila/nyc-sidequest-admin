@@ -9,6 +9,11 @@ import {
   UsersRound,
   Map,
   ThumbsUp,
+  Bot,
+  BookOpen,
+  ShieldCheck,
+  Route,
+  ChevronDown,
   LogOut,
   Menu,
   X,
@@ -33,16 +38,37 @@ const navigation = [
     icon: UsersRound,
   },
   {
-    label: "Sidequests",
-    href: "/sidequests",
-    icon: Map,
-  },
-  {
     label: "Votes",
     href: "/votes",
     icon: ThumbsUp,
   },
 ];
+
+const navigationGroups = [
+  { key: "sidequests", label: "Sidequests", icon: Map, links: [
+    { label: "Sidequests", href: "/sidequests" },
+    { label: "Sidequest Requests", href: "/generation-requests" },
+    { label: "Sidequest Examples", href: "/sidequest-examples" },
+  ] },
+  { key: "pipeline", label: "Itinerary Pipeline", icon: Route, links: [
+    { label: "Itinerary Styles", href: "/itinerary-styles" },
+    { label: "Itinerary Mix", href: "/itinerary-mix" },
+  ] },
+  { key: "llm", label: "LLM", icon: Bot, links: [
+    { label: "LLM Models", href: "/llm-models" },
+    { label: "LLM Providers", href: "/llm-providers" },
+    { label: "LLM Prompt Chains", href: "/llm-prompt-chains" },
+    { label: "LLM Responses", href: "/llm-responses" },
+  ] },
+  { key: "terms", label: "Terms", icon: BookOpen, links: [
+    { label: "Terms", href: "/terms" },
+    { label: "Term Types", href: "/term-types" },
+  ] },
+  { key: "whitelist", label: "Whitelist", icon: ShieldCheck, links: [
+    { label: "Domains", href: "/whitelist/domains" },
+    { label: "E-Mail Addresses", href: "/whitelist/email-addresses" },
+  ] },
+] as const;
 
 function getInitials(name: string) {
   const parts = name.trim().split(/\s+/);
@@ -68,6 +94,7 @@ export default function AdminShell({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [groupsOpen, setGroupsOpen] = useState({ sidequests: true, pipeline: true, llm: true, terms: true, whitelist: true });
 
   const profileFrom =
     pathname === "/profile"
@@ -75,7 +102,7 @@ export default function AdminShell({
       : pathname;
 
   return (
-    <div className="flex min-h-dvh bg-[#FAF5EB] text-[#26211E] md:h-dvh md:overflow-hidden">
+    <div data-admin-shell className="flex min-h-dvh bg-[#FAF5EB] text-[#26211E]">
 
       {/* MOBILE BACKDROP */}
       {menuOpen && (
@@ -89,7 +116,7 @@ export default function AdminShell({
 
       {/* SIDEBAR */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-[248px] shrink-0 flex-col bg-[#231E1B] text-[#FAF5EB] transition-[transform,width] duration-200 md:static md:h-dvh md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-[248px] shrink-0 flex-col bg-[#231E1B] text-[#FAF5EB] transition-[transform,width] duration-200 md:sticky md:top-0 md:h-dvh md:self-start md:translate-x-0 ${
           menuOpen
             ? "translate-x-0"
             : "-translate-x-full"
@@ -235,6 +262,43 @@ export default function AdminShell({
               </Link>
             );
           })}
+          {navigationGroups.map(({ key, label, icon: Icon, links }) => {
+            const open = groupsOpen[key];
+            const groupActive = links.some(({ href }) => pathname === href || pathname.startsWith(`${href}/`));
+            return <div key={key} className="pt-2">
+                <button
+                  type="button"
+                  aria-label={label}
+                  title={label}
+                  aria-expanded={open && !collapsed}
+                  aria-controls={`admin-${key}-links`}
+                  onClick={() => {
+                    if (collapsed) {
+                      setCollapsed(false);
+                      setGroupsOpen((groups) => ({ ...groups, [key]: true }));
+                    } else {
+                      setGroupsOpen((groups) => ({ ...groups, [key]: !groups[key] }));
+                    }
+                  }}
+                  className={`flex w-full items-center gap-3 rounded-lg border-l-[3px] px-4 py-3.5 text-left text-[15px] font-medium focus-visible:outline-2 focus-visible:outline-[#C58469] ${collapsed ? "md:justify-center md:px-2" : ""} ${groupActive ? "border-[#C58469] bg-[#39302C] text-white" : "border-transparent text-[#D4C7BC] hover:bg-[#302925]"}`}
+                >
+                  <Icon size={19} aria-hidden className={`shrink-0 ${groupActive ? "text-[#E1A187]" : "text-[#B6A69B]"}`} />
+                  <span className={`flex-1 ${collapsed ? "md:hidden" : ""}`}>{label}</span>
+                  <ChevronDown size={16} aria-hidden className={`${open ? "rotate-180" : ""} ${collapsed ? "md:hidden" : ""}`} />
+                </button>
+                <ul id={`admin-${key}-links`} hidden={!open || collapsed} className="ml-6 mt-1 space-y-1 border-l border-[#443A35] pl-2">
+                  {links.map(({ label, href }) => {
+                    const active = href && (pathname === href || pathname.startsWith(`${href}/`));
+                    return <li key={label}>
+                      <Link href={href} prefetch={false} aria-current={active ? "page" : undefined}
+                        onClick={() => setMenuOpen(false)}
+                        className={`block rounded-lg px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-[#C58469] ${active ? "bg-[#39302C] font-semibold text-white" : "text-[#D4C7BC] hover:bg-[#302925] hover:text-white"}`}
+                      >{label}</Link>
+                    </li>;
+                  })}
+                </ul>
+            </div>;
+          })}
         </nav>
 
         {/* SIGN OUT */}
@@ -272,7 +336,7 @@ export default function AdminShell({
       </aside>
 
       {/* MAIN WORKSPACE */}
-      <div className="flex min-w-0 flex-1 flex-col md:h-dvh">
+      <div className="flex min-w-0 flex-1 flex-col">
 
         {/* COMPACT TOP BAR */}
         <header className="sticky top-0 z-30 flex h-[60px] shrink-0 items-center justify-between bg-[#FAF5EB] px-5 sm:px-8">
@@ -306,7 +370,7 @@ export default function AdminShell({
         </header>
 
         {/* CURRENT ADMIN PAGE */}
-        <div className="min-w-0 flex-1 md:min-h-0 md:overflow-y-auto">
+        <div className="min-w-0 flex-1">
           {children}
         </div>
       </div>

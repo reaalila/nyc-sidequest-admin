@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDate, formatDateTimeParts } from "@/lib/admin-dates";
 import {
   useEffect,
   useMemo,
@@ -86,49 +87,6 @@ function getDateValue(value: string | null) {
   const timestamp = new Date(value).getTime();
 
   return Number.isNaN(timestamp) ? 0 : timestamp;
-}
-
-function formatDate(value: string | null) {
-  if (!value) return "Not recorded";
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return "Not recorded";
-  }
-
-  return date.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "America/New_York",
-  });
-}
-
-function formatSignIn(value: string | null) {
-  if (!value) return null;
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return null;
-  }
-
-  return {
-    date: date.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      timeZone: "America/New_York",
-    }),
-
-    time: date.toLocaleTimeString("en-US", {
-      hour: "numeric",
-      minute: "2-digit",
-      timeZone: "America/New_York",
-      timeZoneName: "short",
-    }),
-  };
 }
 
 // --------------------------------------------
@@ -616,7 +574,7 @@ export default function UsersManagement({
                 </tr>
               ) : (
                 filteredUsers.map((user) => {
-                  const signIn = formatSignIn(
+                  const signIn = formatDateTimeParts(
                     user.lastSignInAt
                   );
 

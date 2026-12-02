@@ -1,4 +1,5 @@
 
+import { formatDateTime } from "@/lib/admin-dates";
 import "server-only";
 
 import Link from "next/link";
@@ -56,27 +57,6 @@ const labelClass =
 // --------------------------------------------
 // HELPERS
 // --------------------------------------------
-
-function formatDateTime(value: string | null) {
-  if (!value) return "Not recorded";
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return "Not recorded";
-  }
-
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-    timeZoneName: "short",
-  }).format(date);
-}
 
 function getSavedPhoto(value: unknown): SavedPhoto | null {
   if (

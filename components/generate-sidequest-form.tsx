@@ -30,8 +30,19 @@ type Draft = {
   modelName: string;
   photoPlace: string;
   photoPlaces: string[];
+  outputId?: string;
   photo?: PlacePhoto | null;
 };
+
+type Candidate = {
+  slot: number;
+  style: { id: string; name: string; slug: string };
+  chainVersion: number;
+  chainRunId: string | null;
+} & (
+  | { status: "succeeded"; outputId: string; draft: Draft }
+  | { status: "failed"; error: string }
+);
 
 const fieldClass =
   "w-full min-w-0 rounded-xl border border-[#DED2C5] bg-[#FFFCF7] " +
@@ -39,10 +50,16 @@ const fieldClass =
   "placeholder:text-[#B1A397] focus:border-[#C58469] " +
   "focus:ring-2 focus:ring-[#C58469]/15";
 
-export default function GenerateSidequestForm() {
+export default function GenerateSidequestForm({ preview, defaultPreview = false }: {
+  preview?: { id: string; version: number; total: number } | null;
+  defaultPreview?: boolean;
+}) {
   const router = useRouter();
   const requestCounter = useRef(0);
   const [requestText, setRequestText] = useState("");
+  const [usePreview, setUsePreview] = useState(defaultPreview);
+  const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [selectedOutput, setSelectedOutput] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [photo, setPhoto] = useState<PlacePhoto | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -114,6 +131,8 @@ export default function GenerateSidequestForm() {
 
     const searchId = ++requestCounter.current;
     setGenerating(true);
+    setCandidates([]);
+    setSelectedOutput(null);
     setDraft(null);
     setPhoto(null);
     setFindingPhoto(false);
@@ -126,13 +145,17 @@ export default function GenerateSidequestForm() {
       const response = await fetch("/api/admin/sidequests/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ request: userRequest }),
+        body: JSON.stringify({ request: userRequest, ...(usePreview && preview ? { mixId: preview.id } : {}) }),
       });
       const result = await response.json().catch(() => null);
-      if (!response.ok || !result?.draft) {
-        throw new Error(result?.error || "Could not generate the Sidequest.");
-      }
       if (requestCounter.current !== searchId) return;
+      if (!response.ok) throw new Error(result?.error || "Could not generate the Sidequest.");
+      if (Array.isArray(result?.candidates)) {
+        setCandidates(result.candidates);
+        return;
+      }
+      if (usePreview && preview) throw new Error("No draft mix results were returned.");
+      if (!result?.draft) throw new Error("Could not generate the Sidequest.");
       const nextDraft = result.draft as Draft;
       setDraft(nextDraft);
       // The consumer app also searches for a real photo after generation.
@@ -145,6 +168,19 @@ export default function GenerateSidequestForm() {
     } finally {
       if (requestCounter.current === searchId) setGenerating(false);
     }
+  }
+
+  function chooseCandidate(candidate: Extract<Candidate, { status: "succeeded" }>) {
+    if (draft && selectedOutput) {
+      setCandidates((current) => current.map((item) =>
+        item.status === "succeeded" && item.outputId === selectedOutput ? { ...item, draft } : item));
+    }
+    setSelectedOutput(candidate.outputId);
+    setDraft(candidate.draft);
+    setSaveError("");
+    setPhoto(null);
+    setFindingPhoto(false);
+    void searchPhoto(candidate.draft, ++requestCounter.current);
   }
 
   async function saveDraft() {
@@ -162,10 +198,14 @@ export default function GenerateSidequestForm() {
       const response = await fetch("/api/admin/sidequests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...draft, photo }),
+        body: JSON.stringify({ ...draft, photo, ...(selectedOutput ? { candidateMode: true, activeCandidate: !usePreview, outputId: selectedOutput } : {}) }),
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || typeof result?.id !== "string") {
+        if (response.status === 400 && photo && result?.code === "invalid_photo_attribution") {
+          setPhoto(null);
+          setPhotoMessage("This photo’s attribution could not be verified. Try photo search again or save without a photo.");
+        }
         throw new Error(
           result?.error || `Save failed (HTTP ${response.status}).`
         );
@@ -205,9 +245,11 @@ export default function GenerateSidequestForm() {
           value={requestText}
           onChange={(event) => {
             setRequestText(event.target.value);
-            if (draft) {
+            if (draft || candidates.length) {
               ++requestCounter.current;
               setDraft(null);
+              setCandidates([]);
+              setSelectedOutput(null);
               setPhoto(null);
               setFindingPhoto(false);
             }
@@ -225,6 +267,20 @@ export default function GenerateSidequestForm() {
           <span className="text-[11px] tabular-nums text-[#96887C]">{requestText.length}/500</span>
         </div>
       </div>
+
+      {preview && <label className="mt-4 flex flex-wrap items-center gap-2 text-[13px] font-semibold text-[#352D28]">
+        Workflow
+        <select value={usePreview ? "preview" : "default"} disabled={generating || saving} className={`${fieldClass} max-w-sm`}
+          onChange={(event) => {
+            ++requestCounter.current;
+            setUsePreview(event.target.value === "preview");
+            setCandidates([]); setSelectedOutput(null); setDraft(null); setPhoto(null); setFindingPhoto(false);
+            setPhotoMessage(""); setSaveError(""); setError("");
+          }}>
+          <option value="default">Default single itinerary</option>
+          <option value="preview">Draft mix v{preview.version} · {preview.total} candidates</option>
+        </select>
+      </label>}
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-[430px] text-[11px] leading-5 text-[#8C7E72]">
@@ -246,6 +302,26 @@ export default function GenerateSidequestForm() {
           {error}
         </p>
       )}
+
+      {candidates.length > 0 && <section className="mt-5 space-y-2" aria-label="Generated candidates">
+        <h3 className="text-[16px] font-bold">{usePreview ? "Draft mix candidates" : "Itinerary candidates"}</h3>
+        {candidates.map((candidate) => <div key={candidate.slot} className="rounded-xl border border-[#E6D9C9] bg-[#FAF5EB] px-3 py-2 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="font-semibold">Slot {candidate.slot} · {candidate.style.name}</p>
+              <p className="text-xs text-[#68584D]">Chain v{candidate.chainVersion} · {candidate.status === "succeeded" ? "Generated" : "Failed"}</p>
+            </div>
+            {candidate.status === "succeeded" && <button type="button" disabled={generating || saving || selectedOutput === candidate.outputId}
+              className="rounded-lg border border-[#DED2C5] bg-[#FFFCF7] px-3 py-2 text-xs font-semibold disabled:opacity-60"
+              onClick={() => chooseCandidate(candidate)}>{selectedOutput === candidate.outputId ? "Selected" : "Select to edit or save"}</button>}
+          </div>
+          {candidate.status === "succeeded" ? <details className="mt-2">
+            <summary className="cursor-pointer font-semibold">{candidate.draft.title}</summary>
+            <p className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{candidate.draft.guide}</p>
+          </details> : <p className="mt-2 text-[#853F32]">{candidate.error}</p>}
+          {candidate.chainRunId && <Link className="mt-2 inline-block text-xs font-semibold text-[#733F31] underline" href={`/llm-prompt-chains/${candidate.chainRunId}`} target="_blank" rel="noopener noreferrer">Inspect chain run</Link>}
+        </div>)}
+      </section>}
 
       {draft ? (
         <div className="mt-6 border-t border-[#EAE0D3] pt-5">

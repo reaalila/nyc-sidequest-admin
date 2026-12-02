@@ -141,7 +141,7 @@ export default async function DashboardPage() {
                 </p>
 
                 <p className="mt-3 text-[12px] text-[#81766D]">
-                  Votes on published SideQuests
+                  Votes on published Sidequests
                 </p>
               </div>
             </Link>

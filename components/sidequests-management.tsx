@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 
+import { formatDate, formatTime } from "@/lib/admin-dates";
 import {
   useEffect,
   useMemo,
@@ -68,41 +69,6 @@ function getDateValue(value: string | null) {
   const timestamp = new Date(value).getTime();
 
   return Number.isNaN(timestamp) ? 0 : timestamp;
-}
-
-function formatDate(value: string | null) {
-  if (!value) return "Not recorded";
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return "Not recorded";
-  }
-
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(date);
-}
-
-function formatTime(value: string | null) {
-  if (!value) return "Not recorded";
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return "Not recorded";
-  }
-
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-    timeZoneName: "short",
-  }).format(date);
 }
 
 // --------------------------------------------
@@ -599,7 +565,7 @@ export default function SidequestsManagement({
         <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 className="text-[30px] font-bold tracking-[-0.045em] sm:text-[34px]">
-              Sidequest Management
+              Sidequests
             </h1>
 
             <p className="mt-1.5 text-[14px] text-[#81766D]">

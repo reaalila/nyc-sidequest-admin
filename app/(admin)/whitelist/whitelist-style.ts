@@ -1,0 +1,1 @@
+export const whitelistInput = "h-10 min-w-0 w-full rounded-xl border border-[#DED2C5] bg-[#FFFCF7] px-3.5 text-[13px] outline-none transition-colors placeholder:text-[#A69A90] hover:border-[#C58469] focus:border-[#C58469]";
